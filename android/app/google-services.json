@@ -1,13 +1,13 @@
 {
   "project_info": {
-    "project_number": "418419273878",
-    "project_id": "warjok-2112ar",
-    "storage_bucket": "warjok-2112ar.firebasestorage.app"
+    "project_number": "115048886992",
+    "project_id": "warjok-2112ar-3db99",
+    "storage_bucket": "warjok-2112ar-3db99.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:418419273878:android:e78f7417d4cabdb14212b7",
+        "mobilesdk_app_id": "1:115048886992:android:8f14af44d47c6c9621e4d5",
         "android_client_info": {
           "package_name": "com.example.katalog_umkm"
         }
@@ -15,7 +15,7 @@
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyBmbv5JCLx-xNI5rptooR_IGhU-OC0GTfM"
+          "current_key": "AIzaSyBpWFIDe-MZvZ1y7T0DLVg9QWXW8nwekb4"
         }
       ],
       "services": {

@@ -21,6 +21,14 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
   static const Color _hijau = Color(0xFF2E7D32);
   static const Color _hijauBg = Color(0xFFF1F8E9);
 
+  @override
+  void initState() {
+    super.initState();
+    AppState.muatPesananDariFirestore().then((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
   // Cari path foto berdasarkan nama produk di katalog
   String? _cariFotoProduk(String namaProduk) {
     final cocok = daftarProduk.where(

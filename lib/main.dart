@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'firebase_options.dart';
 import 'models/app_state.dart';
 import 'screens/home_screen.dart';
 import 'screens/login_screen.dart';
@@ -6,9 +8,22 @@ import 'services/prefs_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Inisialisasi Firebase
+  await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
+
+  // Muat data lokal terlebih dahulu sebagai fallback cepat
   await AppState.muatMenuDariLokal();
   await AppState.muatFavoritDariLokal();
   await AppState.muatAlamatDariLokal();
+  await AppState.muatVoucherDariLokal();
+
+  // Sinkronkan data terbaru dari Cloud Firestore
+  await AppState.muatMenuDariFirestore();
+  await AppState.muatVoucherDariFirestore();
+  await AppState.muatPesananDariFirestore();
 
   // Cek apakah sesi login masih aktif (< 3 menit)
   final namaTersimpan = await PrefsService.ambilNamaJikaMasihAktif();
@@ -40,7 +55,6 @@ class MyApp extends StatelessWidget {
           foregroundColor: Colors.white,
         ),
       ),
-      // Kalau masih aktif (< 3 menit) langsung ke HomeScreen, kalau tidak ke LoginScreen
       home: nama == null
           ? const LoginScreen()
           : HomeScreen(namaUser: nama),

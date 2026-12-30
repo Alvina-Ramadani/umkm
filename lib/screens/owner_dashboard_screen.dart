@@ -1117,6 +1117,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                   activeBorder: _greenPrimary,
                   onTap: () {
                     setState(() => pesanan.status = 'Diterima');
+                    AppState.simpanPesananKeFirestore(pesanan);
                     _showSnack('Status ${pesanan.id} diubah ke Diterima.');
                   },
                 ),
@@ -1132,6 +1133,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                   activeBorder: Colors.orange.shade700,
                   onTap: () {
                     setState(() => pesanan.status = 'Diproses Dapur');
+                    AppState.simpanPesananKeFirestore(pesanan);
                     _showSnack('Status ${pesanan.id} diubah ke Lagi Dibuat.');
                   },
                 ),
@@ -1149,6 +1151,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                   idleFg: _greenPrimary,
                   onTap: () {
                     setState(() => pesanan.status = 'Selesai');
+                    AppState.simpanPesananKeFirestore(pesanan);
                     _showSnack('Pesanan ${pesanan.id} ditandai Selesai!');
                   },
                 ),
@@ -1372,6 +1375,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                           ),
                           onPressed: () {
                             setState(() => pesanan.status = 'Dibatalkan');
+                            AppState.simpanPesananKeFirestore(pesanan);
                             Navigator.pop(ctx);
                             _showSnack('Bukti QRIS ${pesanan.id} ditolak / pesanan dibatalkan.', isError: true);
                           },
@@ -1399,6 +1403,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                           ),
                           onPressed: () {
                             setState(() => pesanan.status = 'Diproses Dapur');
+                            AppState.simpanPesananKeFirestore(pesanan);
                             Navigator.pop(ctx);
                             _showSnack('QRIS ${pesanan.id} valid! Pesanan diteruskan ke Dapur.');
                           },
@@ -3392,6 +3397,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                     ),
                     onPressed: () {
                       setState(() => p.status = 'Diterima');
+                      AppState.simpanPesananKeFirestore(p);
                       _showSnack('Status ${p.id} diubah ke Diterima.');
                     },
                     child: const Text(
@@ -3421,6 +3427,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                     ),
                     onPressed: () {
                       setState(() => p.status = 'Diproses Dapur');
+                      AppState.simpanPesananKeFirestore(p);
                       _showSnack('Status ${p.id} diubah ke Lagi Dibuat.');
                     },
                     icon: const Icon(Icons.soup_kitchen_outlined, size: 15),
@@ -3449,6 +3456,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                     ),
                     onPressed: () {
                       setState(() => p.status = 'Selesai');
+                      AppState.simpanPesananKeFirestore(p);
                       _showSnack('Pesanan ${p.id} ditandai Selesai!');
                     },
                     icon: const Icon(Icons.check, size: 15),

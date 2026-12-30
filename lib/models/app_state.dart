@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class OwnerAccount {
@@ -16,6 +17,22 @@ class OwnerAccount {
     this.pin,
     this.sudahAktivasi = false,
   });
+
+  Map<String, dynamic> toJson() => {
+        'username': username,
+        'nama': nama,
+        'noWa': noWa,
+        'pin': pin,
+        'sudahAktivasi': sudahAktivasi,
+      };
+
+  factory OwnerAccount.fromJson(Map<String, dynamic> json) => OwnerAccount(
+        username: json['username'],
+        nama: json['nama'],
+        noWa: json['noWa'] ?? '0812-3456-7890',
+        pin: json['pin'],
+        sudahAktivasi: json['sudahAktivasi'] ?? false,
+      );
 }
 
 class StaffMember {
@@ -150,6 +167,26 @@ class PesananItem {
     this.rincianItem,
     this.rating = 0,
   });
+
+  Map<String, dynamic> toJson() => {
+        'namaProduk': namaProduk,
+        'jumlah': jumlah,
+        'hargaSatuan': hargaSatuan,
+        'catatan': catatan,
+        'rincianItem': rincianItem,
+        'rating': rating,
+      };
+
+  factory PesananItem.fromJson(Map<String, dynamic> json) => PesananItem(
+        namaProduk: json['namaProduk'] ?? '',
+        jumlah: json['jumlah'] ?? 1,
+        hargaSatuan: json['hargaSatuan'] ?? 0,
+        catatan: json['catatan'],
+        rincianItem: json['rincianItem'] != null
+            ? List<String>.from(json['rincianItem'])
+            : null,
+        rating: json['rating'] ?? 0,
+      );
 }
 
 class Pesanan {
@@ -167,7 +204,7 @@ class Pesanan {
   final String? catatanKurir;
   final String bankSumber;
   final String waktuBayar;
-  String status; // 'Menunggu Verifikasi QRIS', 'Diterima', 'Diproses Dapur', 'Selesai', 'Dibatalkan'
+  String status;
 
   Pesanan({
     required this.id,
@@ -186,9 +223,51 @@ class Pesanan {
     this.waktuBayar = 'Hari ini, 16.03 WIB',
     required this.status,
   });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'namaPelanggan': namaPelanggan,
+        'noWa': noWa,
+        'waktu': waktu,
+        'items': items.map((i) => i.toJson()).toList(),
+        'totalHarga': totalHarga,
+        'metodeBayar': metodeBayar,
+        'kodeRefQris': kodeRefQris,
+        'buktiQrisTersedia': buktiQrisTersedia,
+        'infoKurir': infoKurir,
+        'platKurir': platKurir,
+        'catatanKurir': catatanKurir,
+        'bankSumber': bankSumber,
+        'waktuBayar': waktuBayar,
+        'status': status,
+        'createdAt': FieldValue.serverTimestamp(),
+      };
+
+  factory Pesanan.fromJson(Map<String, dynamic> json) => Pesanan(
+        id: json['id'] ?? '',
+        namaPelanggan: json['namaPelanggan'] ?? '',
+        noWa: json['noWa'] ?? '',
+        waktu: json['waktu'] ?? '',
+        items: (json['items'] as List<dynamic>? ?? [])
+            .map((e) => PesananItem.fromJson(Map<String, dynamic>.from(e)))
+            .toList(),
+        totalHarga: json['totalHarga'] ?? 0,
+        metodeBayar: json['metodeBayar'] ?? 'QRIS',
+        kodeRefQris: json['kodeRefQris'] ?? '',
+        buktiQrisTersedia: json['buktiQrisTersedia'] ?? true,
+        infoKurir: json['infoKurir'],
+        platKurir: json['platKurir'],
+        catatanKurir: json['catatanKurir'],
+        bankSumber: json['bankSumber'] ?? 'm-Banking / GoPay / DANA',
+        waktuBayar: json['waktuBayar'] ?? '',
+        status: json['status'] ?? 'Diterima',
+      );
 }
 
 class AppState {
+  // Instance Firestore
+  static final FirebaseFirestore _db = FirebaseFirestore.instance;
+
   // Status operasional warung
   static bool isWarungBuka = true;
 
@@ -204,6 +283,106 @@ class AppState {
     return daftarPesanan
         .where((p) => normalisasiNoWa(p.noWa) == target)
         .toList();
+  }
+
+  // ==================== FIRESTORE: MENU ====================
+  static Future<void> simpanMenuKeFirestore() async {
+    try {
+      final batch = _db.batch();
+      for (final item in daftarStok) {
+        final ref = _db.collection('menu').doc(item.id);
+        batch.set(ref, item.toJson());
+      }
+      await batch.commit();
+    } catch (e) {
+      // Abaikan jika offline agar tidak crash
+    }
+  }
+
+  static Future<void> muatMenuDariFirestore() async {
+    try {
+      final snapshot = await _db.collection('menu').get();
+      if (snapshot.docs.isEmpty) {
+        // Jika koleksi masih kosong di Firebase, unggah data awal
+        await simpanMenuKeFirestore();
+        return;
+      }
+      daftarStok = snapshot.docs
+          .map((doc) => MenuStokItem.fromJson(doc.data()))
+          .toList();
+    } catch (e) {
+      // Tetap gunakan data lokal/default jika gagal
+    }
+  }
+
+  // ==================== FIRESTORE: VOUCHER ====================
+  static Future<void> simpanVoucherKeFirestore() async {
+    try {
+      final batch = _db.batch();
+      for (final v in daftarVoucher) {
+        final ref = _db.collection('voucher').doc(v.kode);
+        batch.set(ref, v.toJson());
+      }
+      await batch.commit();
+    } catch (e) {}
+  }
+
+  static Future<void> muatVoucherDariFirestore() async {
+    try {
+      final snapshot = await _db.collection('voucher').get();
+      if (snapshot.docs.isEmpty) {
+        await simpanVoucherKeFirestore();
+        return;
+      }
+      daftarVoucher = snapshot.docs
+          .map((doc) => VoucherItem.fromJson(doc.data()))
+          .toList();
+    } catch (e) {}
+  }
+
+  // ==================== FIRESTORE: PESANAN ====================
+  static Future<void> simpanPesananKeFirestore(Pesanan pesanan) async {
+    try {
+      final docId = pesanan.id.replaceAll('#', '');
+      await _db.collection('pesanan').doc(docId).set(pesanan.toJson());
+    } catch (e) {}
+  }
+
+  static Future<void> muatPesananDariFirestore() async {
+    try {
+      final snapshot = await _db
+          .collection('pesanan')
+          .orderBy('createdAt', descending: true)
+          .get();
+      if (snapshot.docs.isNotEmpty) {
+        daftarPesanan = snapshot.docs
+            .map((doc) => Pesanan.fromJson(doc.data()))
+            .toList();
+      }
+    } catch (e) {}
+  }
+
+  // ==================== FIRESTORE: AKUN PEMILIK ====================
+  static Future<void> simpanAkunPemilikKeFirestore(OwnerAccount owner) async {
+    try {
+      await _db.collection('pemilik').doc(owner.username).set(owner.toJson());
+    } catch (e) {}
+  }
+
+  static Future<void> muatAkunPemilikDariFirestore() async {
+    try {
+      final snapshot = await _db.collection('pemilik').get();
+      if (snapshot.docs.isNotEmpty) {
+        for (final doc in snapshot.docs) {
+          final remote = OwnerAccount.fromJson(doc.data());
+          final local = cariPemilik(remote.username);
+          if (local != null) {
+            local.pin = remote.pin;
+            local.sudahAktivasi = remote.sudahAktivasi;
+          }
+        }
+      }
+    } catch (e) {}
   }
 
   // Notifikasi permintaan lupa PIN dari Asisten Dapur -> terkirim ke Ibu & Bapak Owner
@@ -260,12 +439,13 @@ class AppState {
   static const int baseTransaksiSelesai = 19;
   static const int baseOmzetSelesai = 495500;
 
-  // Simpan semua menu (termasuk menu baru & status stok) ke memori HP
+  // Simpan semua menu (lokal + Firestore)
   static Future<void> simpanMenuKeLokal() async {
     final prefs = await SharedPreferences.getInstance();
     final String jsonString =
         jsonEncode(daftarStok.map((item) => item.toJson()).toList());
     await prefs.setString('warjok_daftar_stok', jsonString);
+    await simpanMenuKeFirestore();
   }
 
   // Muat kembali menu dari memori HP saat aplikasi dibuka
@@ -280,8 +460,13 @@ class AppState {
     }
   }
 
-  // Daftar ID menu yang di-Love / disukai pembeli
+  // Daftar ID menu yang di-Love / disukai pembeli (dipisahkan per nomor WA)
   static Set<String> favoritMenuIds = {};
+
+  static String get _keyFavoritAktif {
+    final noWa = normalisasiNoWa(noWaPembeliAktif);
+    return noWa.isEmpty ? 'warjok_favorit_menu' : 'warjok_favorit_$noWa';
+  }
 
   static bool isFavorit(String menuId) => favoritMenuIds.contains(menuId);
 
@@ -292,15 +477,20 @@ class AppState {
       favoritMenuIds.add(menuId);
     }
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList('warjok_favorit_menu', favoritMenuIds.toList());
+    await prefs.setStringList(_keyFavoritAktif, favoritMenuIds.toList());
   }
 
-  static Future<void> muatFavoritDariLokal() async {
-    final prefs = await SharedPreferences.getInstance();
-    final list = prefs.getStringList('warjok_favorit_menu');
-    if (list != null) {
-      favoritMenuIds = list.toSet();
+  static Future<void> muatFavoritDariLokal([String? noWa]) async {
+    if (noWa != null && noWa.isNotEmpty) {
+      noWaPembeliAktif = noWa;
     }
+    final prefs = await SharedPreferences.getInstance();
+    final list = prefs.getStringList(_keyFavoritAktif);
+    favoritMenuIds = list != null ? list.toSet() : {};
+  }
+
+  static void resetFavoritDiMemori() {
+    favoritMenuIds.clear();
   }
 
   // Alamat Pengiriman Pembeli
@@ -344,6 +534,7 @@ class AppState {
     final String jsonString =
         jsonEncode(daftarVoucher.map((v) => v.toJson()).toList());
     await prefs.setString('warjok_daftar_voucher', jsonString);
+    await simpanVoucherKeFirestore();
   }
 
   static Future<void> muatVoucherDariLokal() async {
@@ -387,7 +578,7 @@ class AppState {
     ),
   ];
 
-  // Daftar Stok Menu Utama & Topping Tambahan (sudah sesuai varian masing-masing)
+  // Daftar Stok Menu Utama & Topping Tambahan
   static List<MenuStokItem> daftarStok = [
     MenuStokItem(
       id: 'MNU-01',
@@ -694,22 +885,23 @@ class AppState {
         ? noWaPembeliAktif
         : noWa.trim();
 
-    daftarPesanan.insert(
-      0,
-      Pesanan(
-        id: '#WP-${nextNum.toString().padLeft(3, '0')}',
-        namaPelanggan: namaPelanggan,
-        noWa: noWaFinal,
-        waktu: '$jam.$menit WIB',
-        items: items,
-        totalHarga: totalHarga,
-        kodeRefQris: 'QRIS-WP-${nextNum.toString().padLeft(3, '0')}',
-        waktuBayar: 'Hari ini, $jam.$menit WIB',
-        metodeBayar: metodeBayar,
-        status: metodeBayar.startsWith('COD')
-            ? 'Diterima'
-            : 'Menunggu Verifikasi QRIS',
-      ),
+    final pesananBaru = Pesanan(
+      id: '#WP-${nextNum.toString().padLeft(3, '0')}',
+      namaPelanggan: namaPelanggan,
+      noWa: noWaFinal,
+      waktu: '$jam.$menit WIB',
+      items: items,
+      totalHarga: totalHarga,
+      kodeRefQris: 'QRIS-WP-${nextNum.toString().padLeft(3, '0')}',
+      waktuBayar: 'Hari ini, $jam.$menit WIB',
+      metodeBayar: metodeBayar,
+      status: metodeBayar.startsWith('COD')
+          ? 'Diterima'
+          : 'Menunggu Verifikasi QRIS',
     );
+
+    daftarPesanan.insert(0, pesananBaru);
+    // Simpan langsung ke Cloud Firestore
+    simpanPesananKeFirestore(pesananBaru);
   }
 }

@@ -56,6 +56,14 @@ class _LoginScreenState extends State<LoginScreen> {
   String? _resetError;
 
   @override
+  void initState() {
+    super.initState();
+    AppState.muatAkunPemilikDariFirestore().then((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
   void dispose() {
     _nameController.dispose();
     _waController.dispose();
@@ -271,6 +279,7 @@ class _LoginScreenState extends State<LoginScreen> {
       owner.sudahAktivasi = true;
       _aktivasiError = null;
     });
+    AppState.simpanAkunPemilikKeFirestore(owner);
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -323,6 +332,7 @@ class _LoginScreenState extends State<LoginScreen> {
       owner.sudahAktivasi = true;
       _resetError = null;
     });
+    AppState.simpanAkunPemilikKeFirestore(owner);
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -691,7 +701,7 @@ class _LoginScreenState extends State<LoginScreen> {
               elevation: 0,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
-onPressed: isFormValid
+            onPressed: isFormValid
                 ? () async {
                     final nama = _nameController.text.trim();
                     final noWa = _waController.text.trim();
@@ -820,9 +830,7 @@ onPressed: isFormValid
         ),
         const SizedBox(height: 10),
 
-        // Link Lupa PIN:
-        // - Jika Asisten Dapur -> langsung kirim notifikasi ke Ibu Owner / Bapak Owner
-        // - Jika Pemilik -> masuk ke halaman Atur Ulang PIN Pemilik (Master Code)
+        // Link Lupa PIN
         Align(
           alignment: Alignment.centerLeft,
           child: InkWell(
@@ -1011,7 +1019,7 @@ onPressed: isFormValid
         ),
         const SizedBox(height: 16),
 
-        // Field 1: Username (Sudah bisa diketik/diedit, tidak ter-gembok)
+        // Field 1: Username
         _buildFieldLabel('Username'),
         TextField(
           controller: _aktUsernameController,

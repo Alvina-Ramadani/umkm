@@ -1,5 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/app_state.dart';
 import '../models/produk.dart';
 import '../services/prefs_service.dart';
@@ -31,6 +34,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    AppState.muatFavoritDariLokal(widget.noWaUser).then((_) {
+      if (mounted) setState(() {});
+    });
+    _muatKeranjang();
     _muatStatusOffline();
   }
 
@@ -51,6 +58,85 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       // Cek ulang jaringan saat aplikasi kembali dibuka
       _muatStatusOffline();
     }
+  }
+
+  String get _keyKeranjang =>
+      'warjok_keranjang_${AppState.normalisasiNoWa(widget.noWaUser)}';
+
+  Future<void> _simpanKeranjang() async {
+    final data = keranjang
+        .map((item) => {
+              'namaProduk': item.produk.nama,
+              'jumlah': item.jumlah,
+              'metode': item.metode,
+              'varian': item.varian,
+            })
+        .toList();
+
+    // Simpan ke memori lokal (agar tidak hilang meski offline/keluar)
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyKeranjang, jsonEncode(data));
+
+    // Sinkronkan juga ke Cloud Firestore
+    final noWaKey = AppState.normalisasiNoWa(widget.noWaUser);
+    if (noWaKey.isNotEmpty) {
+      try {
+        await FirebaseFirestore.instance
+            .collection('keranjang')
+            .doc(noWaKey)
+            .set({'item': data, 'updatedAt': FieldValue.serverTimestamp()});
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _muatKeranjang() async {
+    List<dynamic>? decoded;
+
+    // 1. Muat cepat dari SharedPreferences
+    final prefs = await SharedPreferences.getInstance();
+    final jsonStr = prefs.getString(_keyKeranjang);
+    if (jsonStr != null && jsonStr.isNotEmpty) {
+      decoded = jsonDecode(jsonStr);
+    }
+
+    // 2. Jika online, cek data terbaru dari Firestore
+    final noWaKey = AppState.normalisasiNoWa(widget.noWaUser);
+    if (noWaKey.isNotEmpty) {
+      try {
+        final doc = await FirebaseFirestore.instance
+            .collection('keranjang')
+            .doc(noWaKey)
+            .get();
+        if (doc.exists && doc.data()?['item'] != null) {
+          decoded = doc.data()!['item'] as List<dynamic>;
+        }
+      } catch (_) {}
+    }
+
+    if (decoded == null || !mounted) return;
+
+    final List<CartItem> hasilMuat = [];
+    for (final raw in decoded) {
+      final map = Map<String, dynamic>.from(raw);
+      final nama = map['namaProduk']?.toString() ?? '';
+      final cocok = daftarProduk.where(
+        (p) => p.nama.toLowerCase() == nama.toLowerCase(),
+      );
+      if (cocok.isNotEmpty) {
+        hasilMuat.add(
+          CartItem(
+            produk: cocok.first,
+            jumlah: map['jumlah'] ?? 1,
+            metode: map['metode'],
+            varian: map['varian'],
+          ),
+        );
+      }
+    }
+
+    setState(() {
+      keranjang = hasilMuat;
+    });
   }
 
   Future<void> _muatStatusOffline() async {
@@ -90,7 +176,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final List<Produk> menuFavorit =
         semuaMenu.where((p) => AppState.isFavorit(p.nama)).toList();
 
-Widget homeBody = RefreshIndicator(
+    Widget homeBody = RefreshIndicator(
       color: const Color(0xFF2E7D32),
       onRefresh: _muatStatusOffline,
       child: SingleChildScrollView(
@@ -99,160 +185,189 @@ Widget homeBody = RefreshIndicator(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-          // Banner penanda mode offline (muncul hanya saat tidak ada internet / mode pesawat)
-          if (_modeOffline)
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: Colors.orange.shade100,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.orange.shade300),
-              ),
-              child: const Row(
-                children: [
-                  Icon(Icons.cloud_off, color: Colors.black87, size: 18),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Mode offline: menampilkan data tersimpan',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          if (!AppState.isWarungBuka)
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.only(bottom: 14),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.red.shade50,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.red.shade200),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.info_outline,
-                      color: Colors.red.shade700, size: 20),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Warung sedang TUTUP sementara. Anda tetap dapat melihat katalog menu.',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Colors.red.shade800,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Image.asset(
-                  'assets/images/warjok_icon.jpg',
-                  width: 46,
-                  height: 46,
-                  fit: BoxFit.cover,
-                  errorBuilder: (c, o, s) => Container(
-                    width: 46,
-                    height: 46,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF2E7D32),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Icon(Icons.fastfood_rounded,
-                        color: Colors.white, size: 24),
-                  ),
+            // Banner penanda mode offline (muncul hanya saat tidak ada internet / mode pesawat)
+            if (_modeOffline)
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 12),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: Colors.orange.shade100,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.orange.shade300),
                 ),
-              ),
-              const SizedBox(width: 12),
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                child: const Row(
                   children: [
-                    Text('Warung Pojok',
+                    Icon(Icons.cloud_off, color: Colors.black87, size: 18),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Mode offline: menampilkan data tersimpan',
                         style: TextStyle(
-                            fontSize: 18, fontWeight: FontWeight.bold)),
-                    Text(
-                      'Pedasnya Nampol, Minumannya Bikin Segar!',
-                      style: TextStyle(
-                          color: Color(0xFF1B5E20),
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600),
-                      overflow: TextOverflow.ellipsis,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     ),
                   ],
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            onChanged: (value) {
-              setState(() {
-                _searchQueryForMenu = value;
-                _selectedCategoryForMenu = "Semua";
-                _currentIndex = 1;
-              });
-            },
-            decoration: InputDecoration(
-              hintText: 'Cari menu favoritmu di sini...',
-              prefixIcon: const Icon(Icons.search, color: Color(0xFF2E7D32)),
-              filled: true,
-              fillColor: Colors.white,
-              border: OutlineInputBorder(
+            if (!AppState.isWarungBuka)
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 14),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.red.shade50,
                   borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              _buildStatBox(Icons.star, "$totalBestSeller\nBest Seller", () {
-                setState(() {
-                  _searchQueryForMenu = "";
-                  _selectedCategoryForMenu = "Best Seller";
-                  _currentIndex = 1;
-                });
-              }),
-              _buildStatBox(Icons.restaurant, "$totalMakanan\nMakanan", () {
-                setState(() {
-                  _searchQueryForMenu = "";
-                  _selectedCategoryForMenu = "Makanan";
-                  _currentIndex = 1;
-                });
-              }),
-              _buildStatBox(Icons.local_cafe, "$totalMinuman\nMinuman", () {
-                setState(() {
-                  _searchQueryForMenu = "";
-                  _selectedCategoryForMenu = "Minuman";
-                  _currentIndex = 1;
-                });
-              }),
-            ],
-          ),
-          // Bagian Menu Favoritmu (muncul otomatis jika ada yang di-Love)
-          if (menuFavorit.isNotEmpty) ...[
-            const SizedBox(height: 20),
+                  border: Border.all(color: Colors.red.shade200),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.info_outline,
+                        color: Colors.red.shade700, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Warung sedang TUTUP sementara. Anda tetap dapat melihat katalog menu.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.red.shade800,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             Row(
               children: [
-                const Icon(Icons.favorite, color: Colors.redAccent, size: 18),
-                const SizedBox(width: 6),
-                Text(
-                  'Menu Favoritmu (${menuFavorit.length})',
-                  style: const TextStyle(
-                      fontSize: 16, fontWeight: FontWeight.bold),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Image.asset(
+                    'assets/images/warjok_icon.jpg',
+                    width: 46,
+                    height: 46,
+                    fit: BoxFit.cover,
+                    errorBuilder: (c, o, s) => Container(
+                      width: 46,
+                      height: 46,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF2E7D32),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(Icons.fastfood_rounded,
+                          color: Colors.white, size: 24),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Warung Pojok',
+                          style: TextStyle(
+                              fontSize: 18, fontWeight: FontWeight.bold)),
+                      Text(
+                        'Pedasnya Nampol, Minumannya Bikin Segar!',
+                        style: TextStyle(
+                            color: Color(0xFF1B5E20),
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              onChanged: (value) {
+                setState(() {
+                  _searchQueryForMenu = value;
+                  _selectedCategoryForMenu = "Semua";
+                  _currentIndex = 1;
+                });
+              },
+              decoration: InputDecoration(
+                hintText: 'Cari menu favoritmu di sini...',
+                prefixIcon: const Icon(Icons.search, color: Color(0xFF2E7D32)),
+                filled: true,
+                fillColor: Colors.white,
+                border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                _buildStatBox(Icons.star, "$totalBestSeller\nBest Seller", () {
+                  setState(() {
+                    _searchQueryForMenu = "";
+                    _selectedCategoryForMenu = "Best Seller";
+                    _currentIndex = 1;
+                  });
+                }),
+                _buildStatBox(Icons.restaurant, "$totalMakanan\nMakanan", () {
+                  setState(() {
+                    _searchQueryForMenu = "";
+                    _selectedCategoryForMenu = "Makanan";
+                    _currentIndex = 1;
+                  });
+                }),
+                _buildStatBox(Icons.local_cafe, "$totalMinuman\nMinuman", () {
+                  setState(() {
+                    _searchQueryForMenu = "";
+                    _selectedCategoryForMenu = "Minuman";
+                    _currentIndex = 1;
+                  });
+                }),
+              ],
+            ),
+            // Bagian Menu Favoritmu (muncul otomatis jika ada yang di-Love)
+            if (menuFavorit.isNotEmpty) ...[
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  const Icon(Icons.favorite, color: Colors.redAccent, size: 18),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Menu Favoritmu (${menuFavorit.length})',
+                    style: const TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 200,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: menuFavorit.map((produk) {
+                    return _buildCardProdukHorizontal(produk);
+                  }).toList(),
+                ),
+              ),
+            ],
+            const SizedBox(height: 20),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text('Menu Best Seller',
+                    style:
+                        TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                TextButton(
+                  onPressed: () => setState(() {
+                    _selectedCategoryForMenu = "Best Seller";
+                    _currentIndex = 1;
+                  }),
+                  child: const Text('Lihat Semua >',
+                      style: TextStyle(color: Color(0xFF2E7D32))),
                 ),
               ],
             ),
@@ -261,63 +376,36 @@ Widget homeBody = RefreshIndicator(
               height: 200,
               child: ListView(
                 scrollDirection: Axis.horizontal,
-                children: menuFavorit.map((produk) {
+                children: semuaMenu.where((p) => p.isBestSeller).map((produk) {
+                  return _buildCardProdukHorizontal(produk);
+                }).toList(),
+              ),
+            ),
+            const SizedBox(height: 16),
+            const Text('Rekomendasi Spesial Buat Kamu',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 200,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: semuaMenu.where((p) => !p.isBestSeller).map((produk) {
                   return _buildCardProdukHorizontal(produk);
                 }).toList(),
               ),
             ),
           ],
-          const SizedBox(height: 20),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text('Menu Best Seller',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-              TextButton(
-                onPressed: () => setState(() {
-                  _selectedCategoryForMenu = "Best Seller";
-                  _currentIndex = 1;
-                }),
-                child: const Text('Lihat Semua >',
-                    style: TextStyle(color: Color(0xFF2E7D32))),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          SizedBox(
-            height: 200,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              children: semuaMenu.where((p) => p.isBestSeller).map((produk) {
-                return _buildCardProdukHorizontal(produk);
-              }).toList(),
-            ),
-          ),
-          const SizedBox(height: 16),
-          const Text('Rekomendasi Spesial Buat Kamu',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-const SizedBox(height: 8),
-          SizedBox(
-            height: 200,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              children: semuaMenu.where((p) => !p.isBestSeller).map((produk) {
-                return _buildCardProdukHorizontal(produk);
-              }).toList(),
-            ),
-          ),
-        ],
+        ),
       ),
-    ), // <-- tambah ini (penutup SingleChildScrollView)
-    ); // <-- penutup RefreshIndicator
+    );
 
-final List<Widget> pages = [
+    final List<Widget> pages = [
       homeBody,
       MenuScreen(
         key: ValueKey('$_searchQueryForMenu-$_selectedCategoryForMenu'),
         initialSearch: _searchQueryForMenu,
         initialKategori: _selectedCategoryForMenu,
-        isOffline: _modeOffline, // <-- tambahkan baris ini di sini
+        isOffline: _modeOffline,
         onTambahKeranjang: (item) {
           setState(() {
             int index = keranjang.indexWhere((element) =>
@@ -330,6 +418,7 @@ final List<Widget> pages = [
               keranjang.add(item);
             }
           });
+          _simpanKeranjang();
           _tampilkanNotif(item.produk.nama);
         },
       ),
@@ -360,6 +449,7 @@ final List<Widget> pages = [
               }
             }
           });
+          _simpanKeranjang();
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
@@ -387,6 +477,7 @@ final List<Widget> pages = [
               keranjang.add(item);
             }
           });
+          _simpanKeranjang();
           _tampilkanNotif(item.produk.nama);
         },
       ),
@@ -415,11 +506,11 @@ final List<Widget> pages = [
                     final result = await Navigator.push(
                       context,
                       MaterialPageRoute(
-builder: (context) => CartScreen(
+                        builder: (context) => CartScreen(
                           keranjang: keranjang,
                           namaUser: widget.namaUser,
                           noWaUser: widget.noWaUser,
-                          isOffline: _modeOffline, // <-- tambahkan baris ini juga
+                          isOffline: _modeOffline,
                         ),
                       ),
                     );
@@ -427,6 +518,7 @@ builder: (context) => CartScreen(
                       setState(() {
                         keranjang = result;
                       });
+                      _simpanKeranjang();
                     }
                   },
                 ),
@@ -457,6 +549,7 @@ builder: (context) => CartScreen(
             icon: const Icon(Icons.logout),
             tooltip: 'Keluar',
             onPressed: () async {
+              AppState.resetFavoritDiMemori();
               await PrefsService.hapusNama();
               if (!context.mounted) return;
               Navigator.pushReplacement(
@@ -524,7 +617,7 @@ builder: (context) => CartScreen(
     );
   }
 
-Widget _buildCardProdukHorizontal(Produk produk) {
+  Widget _buildCardProdukHorizontal(Produk produk) {
     final bool isFav = AppState.isFavorit(produk.nama);
 
     return Container(
@@ -539,12 +632,13 @@ Widget _buildCardProdukHorizontal(Produk produk) {
                 produk: produk,
                 namaUser: widget.namaUser,
                 noWaUser: widget.noWaUser,
-                isOffline: _modeOffline, 
+                isOffline: _modeOffline,
               ),
             ),
           );
           if (mounted) {
-            setState(() {}); // Refresh status Love saat kembali dari DetailScreen
+            setState(
+                () {}); // Refresh status Love saat kembali dari DetailScreen
           }
           if (result != null && result is CartItem) {
             setState(() {
@@ -558,6 +652,7 @@ Widget _buildCardProdukHorizontal(Produk produk) {
                 keranjang.add(result);
               }
             });
+            _simpanKeranjang();
             _tampilkanNotif(result.produk.nama);
           }
         },

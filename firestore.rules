@@ -1,0 +1,20 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /menu/{docId} {
+      allow read, write: if true;
+    }
+    match /voucher/{docId} {
+      allow read, write: if true;
+    }
+    match /keranjang/{noWa} {
+      allow read, write: if true;
+    }
+    match /pesanan/{docId} {
+      allow read, write: if true;
+    }
+    match /pemilik/{username} {
+      allow read, write: if true;
+    }
+  }
+}
