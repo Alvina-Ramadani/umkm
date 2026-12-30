@@ -229,7 +229,7 @@ class Pesanan {
         'namaPelanggan': namaPelanggan,
         'noWa': noWa,
         'waktu': waktu,
-        'items': items.map((i) => i.toJson()).toList(),
+        'item': items.map((i) => i.toJson()).toList(),
         'totalHarga': totalHarga,
         'metodeBayar': metodeBayar,
         'kodeRefQris': kodeRefQris,
@@ -248,7 +248,7 @@ class Pesanan {
         namaPelanggan: json['namaPelanggan'] ?? '',
         noWa: json['noWa'] ?? '',
         waktu: json['waktu'] ?? '',
-        items: (json['items'] as List<dynamic>? ?? [])
+        items: ((json['item'] ?? json['items']) as List<dynamic>? ?? [])
             .map((e) => PesananItem.fromJson(Map<String, dynamic>.from(e)))
             .toList(),
         totalHarga: json['totalHarga'] ?? 0,
@@ -270,6 +270,74 @@ class AppState {
 
   // Status operasional warung
   static bool isWarungBuka = true;
+
+  // ==================== FIRESTORE: STATUS WARUNG ====================
+  static Future<void> simpanStatusWarung(bool isBuka) async {
+    isWarungBuka = isBuka;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('warjok_is_warung_buka', isBuka);
+      await _db.collection('pengaturan').doc('warung').set({
+        'isWarungBuka': isBuka,
+      }, SetOptions(merge: true));
+    } catch (e) {}
+  }
+
+  static Future<void> muatStatusWarung() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.containsKey('warjok_is_warung_buka')) {
+        isWarungBuka = prefs.getBool('warjok_is_warung_buka') ?? true;
+      }
+      final doc = await _db.collection('pengaturan').doc('warung').get();
+      if (doc.exists && doc.data() != null) {
+        isWarungBuka = doc.data()!['isWarungBuka'] ?? isWarungBuka;
+        await prefs.setBool('warjok_is_warung_buka', isWarungBuka);
+      }
+    } catch (e) {}
+  }
+
+  // ==================== FIRESTORE: TENTANG KAMI ====================
+  static Future<void> simpanTentangKami() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('warjok_judul_tentang_kami', judulTentangKami);
+      await prefs.setString(
+          'warjok_deskripsi_tentang_kami', deskripsiTentangKami);
+      await prefs.setString('warjok_komitmen_kami', komitmenKami);
+      await _db.collection('pengaturan').doc('tentang_kami').set({
+        'judul': judulTentangKami,
+        'deskripsi': deskripsiTentangKami,
+        'komitmen': komitmenKami,
+      }, SetOptions(merge: true));
+    } catch (e) {}
+  }
+
+  static Future<void> muatTentangKami() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      judulTentangKami =
+          prefs.getString('warjok_judul_tentang_kami') ?? judulTentangKami;
+      deskripsiTentangKami =
+          prefs.getString('warjok_deskripsi_tentang_kami') ??
+              deskripsiTentangKami;
+      komitmenKami =
+          prefs.getString('warjok_komitmen_kami') ?? komitmenKami;
+
+      final doc = await _db.collection('pengaturan').doc('tentang_kami').get();
+      if (doc.exists && doc.data() != null) {
+        final data = doc.data()!;
+        judulTentangKami = data['judul'] ?? judulTentangKami;
+        deskripsiTentangKami = data['deskripsi'] ?? deskripsiTentangKami;
+        komitmenKami = data['komitmen'] ?? komitmenKami;
+
+        await prefs.setString('warjok_judul_tentang_kami', judulTentangKami);
+        await prefs.setString(
+            'warjok_deskripsi_tentang_kami', deskripsiTentangKami);
+        await prefs.setString('warjok_komitmen_kami', komitmenKami);
+      }
+    } catch (e) {}
+  }
 
   // Nomor WA pembeli yang sedang login agar pesanan terpisah per nomor
   static String noWaPembeliAktif = '';
@@ -350,14 +418,13 @@ class AppState {
 
   static Future<void> muatPesananDariFirestore() async {
     try {
-      final snapshot = await _db
-          .collection('pesanan')
-          .orderBy('createdAt', descending: true)
-          .get();
+      final snapshot = await _db.collection('pesanan').get();
       if (snapshot.docs.isNotEmpty) {
-        daftarPesanan = snapshot.docs
+        final listBaru = snapshot.docs
             .map((doc) => Pesanan.fromJson(doc.data()))
             .toList();
+        listBaru.sort((a, b) => b.id.compareTo(a.id));
+        daftarPesanan = listBaru;
       }
     } catch (e) {}
   }
@@ -877,8 +944,9 @@ class AppState {
     required int totalHarga,
     String metodeBayar = 'QRIS',
   }) {
-    final nextNum = 16 + daftarPesanan.length;
     final now = DateTime.now();
+    final kodeUnik =
+        (now.millisecondsSinceEpoch % 10000).toString().padLeft(4, '0');
     final jam = now.hour.toString().padLeft(2, '0');
     final menit = now.minute.toString().padLeft(2, '0');
     final noWaFinal = (noWa.trim().isEmpty || noWa.trim() == '-')
@@ -886,13 +954,13 @@ class AppState {
         : noWa.trim();
 
     final pesananBaru = Pesanan(
-      id: '#WP-${nextNum.toString().padLeft(3, '0')}',
+      id: '#WP-$kodeUnik',
       namaPelanggan: namaPelanggan,
       noWa: noWaFinal,
       waktu: '$jam.$menit WIB',
       items: items,
       totalHarga: totalHarga,
-      kodeRefQris: 'QRIS-WP-${nextNum.toString().padLeft(3, '0')}',
+      kodeRefQris: 'QRIS-WP-$kodeUnik',
       waktuBayar: 'Hari ini, $jam.$menit WIB',
       metodeBayar: metodeBayar,
       status: metodeBayar.startsWith('COD')

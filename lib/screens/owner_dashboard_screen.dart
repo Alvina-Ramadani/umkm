@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/app_state.dart';
@@ -36,6 +38,42 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
 
   int _selectedNavIndex = 0;
   bool _tampilkanMasterCode = true;
+  StreamSubscription<QuerySnapshot>? _pesananSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _pesananSub = FirebaseFirestore.instance
+        .collection('pesanan')
+        .snapshots()
+        .listen((snapshot) {
+      if (!mounted) return;
+      if (snapshot.docs.isNotEmpty) {
+        final listBaru = snapshot.docs
+            .map((doc) => Pesanan.fromJson(doc.data()))
+            .toList();
+        listBaru.sort((a, b) => b.id.compareTo(a.id));
+        setState(() {
+          AppState.daftarPesanan = listBaru;
+        });
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _pesananSub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refreshPesanan() async {
+    await AppState.muatPesananDariFirestore();
+    await AppState.muatMenuDariFirestore();
+    await AppState.muatVoucherDariFirestore();
+    if (!mounted) return;
+    setState(() {});
+    _showSnack('Data pesanan & menu berhasil diperbarui.');
+  }
 
   String get _labelOwnerSingkat {
     final u = widget.usernameAktif.toLowerCase();
@@ -118,6 +156,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                 AppState.deskripsiTentangKami = deskripsiCtrl.text.trim();
                 AppState.komitmenKami = komitmenCtrl.text.trim();
               });
+              AppState.simpanTentangKami();
               Navigator.pop(ctx);
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(
@@ -426,7 +465,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
   }
 
   // ===========================================================================
-  // TAB 1 PEMILIK: PESANAN (SESUAI MOCKUP DASHBOARD PEMILIK)
+  // TAB 1 PEMILIK: PESANAN (TANPA IKON REFRESH DI HEADER, ADA PULL-TO-REFRESH)
   // ===========================================================================
   Widget _buildTabPesananPemilik() {
     final pesananSelesaiList = AppState.daftarPesanan.where((p) => p.status == 'Selesai').toList();
@@ -610,101 +649,106 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
           ),
         ),
 
-        // Isi Scrollable
+        // Isi Scrollable dengan Pull-to-Refresh
         Expanded(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildBannerNotifLupaPinStaf(),
+          child: RefreshIndicator(
+            color: _greenPrimary,
+            onRefresh: _refreshPesanan,
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildBannerNotifLupaPinStaf(),
 
-                // 4 Kartu Ringkasan Atas (2x2 Grid sesuai mockup)
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildStatCard(
-                        icon: Icons.monetization_on_outlined,
-                        iconColor: Colors.amber.shade800,
-                        label: 'Omzet Hari Ini',
-                        value: formatRupiah(omzetHariIni),
-                        valueColor: _greenPrimary,
-                        subtitle: '$totalTransaksiSelesai transaksi selesai',
+                  // 4 Kartu Ringkasan Atas (2x2 Grid sesuai mockup)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildStatCard(
+                          icon: Icons.monetization_on_outlined,
+                          iconColor: Colors.amber.shade800,
+                          label: 'Omzet Hari Ini',
+                          value: formatRupiah(omzetHariIni),
+                          valueColor: _greenPrimary,
+                          subtitle: '$totalTransaksiSelesai transaksi selesai',
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _buildStatCard(
-                        icon: Icons.check,
-                        iconColor: _greenPrimary,
-                        label: 'Pesanan Selesai',
-                        value: '$totalTransaksiSelesai Pesanan',
-                        valueColor: const Color(0xFF111827),
-                        subtitle: '+${pesananSelesaiList.length} Baru selesai',
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildStatCard(
-                        icon: Icons.warning_amber_rounded,
-                        iconColor: Colors.orange.shade700,
-                        label: 'Cek QRIS',
-                        value: '$jumlahCekQris Baru',
-                        valueColor: Colors.orange.shade800,
-                        subtitle: 'Menunggu verifikasi',
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _buildStatCard(
-                        icon: Icons.soup_kitchen_outlined,
-                        iconColor: Colors.brown.shade600,
-                        label: 'Dapur',
-                        value: jumlahSedangDibuat > 0 ? 'Aktif' : 'Siap',
-                        valueColor: const Color(0xFF111827),
-                        subtitle: '$jumlahSedangDibuat sedang dibuat',
-                        trailingEmoji: jumlahSedangDibuat > 0 ? '🔥' : null,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 18),
-
-                // Judul Bagian: Pesanan Masuk & Verifikasi Bayar
-                Row(
-                  children: [
-                    const Icon(Icons.move_to_inbox_outlined, size: 19, color: _greenPrimary),
-                    const SizedBox(width: 7),
-                    Text(
-                      'Pesanan Masuk & Verifikasi Bayar ($jumlahCekQris)',
-                      style: const TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFF111827),
-                      ),
-                    ),
-                    if (jumlahCekQris > 0) ...[
-                      const SizedBox(width: 5),
-                      Container(
-                        width: 7,
-                        height: 7,
-                        decoration: const BoxDecoration(
-                          color: _greenPrimary,
-                          shape: BoxShape.circle,
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _buildStatCard(
+                          icon: Icons.check,
+                          iconColor: _greenPrimary,
+                          label: 'Pesanan Selesai',
+                          value: '$totalTransaksiSelesai Pesanan',
+                          valueColor: const Color(0xFF111827),
+                          subtitle: '+${pesananSelesaiList.length} Baru selesai',
                         ),
                       ),
                     ],
-                  ],
-                ),
-                const SizedBox(height: 12),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildStatCard(
+                          icon: Icons.warning_amber_rounded,
+                          iconColor: Colors.orange.shade700,
+                          label: 'Cek QRIS',
+                          value: '$jumlahCekQris Baru',
+                          valueColor: Colors.orange.shade800,
+                          subtitle: 'Menunggu verifikasi',
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _buildStatCard(
+                          icon: Icons.soup_kitchen_outlined,
+                          iconColor: Colors.brown.shade600,
+                          label: 'Dapur',
+                          value: jumlahSedangDibuat > 0 ? 'Aktif' : 'Siap',
+                          valueColor: const Color(0xFF111827),
+                          subtitle: '$jumlahSedangDibuat sedang dibuat',
+                          trailingEmoji: jumlahSedangDibuat > 0 ? '🔥' : null,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
 
-                // Daftar Kartu Pesanan
-                ...AppState.daftarPesanan.map(_buildKartuPesananPemilik),
-              ],
+                  // Judul Bagian: Pesanan Masuk & Verifikasi Bayar
+                  Row(
+                    children: [
+                      const Icon(Icons.move_to_inbox_outlined, size: 19, color: _greenPrimary),
+                      const SizedBox(width: 7),
+                      Text(
+                        'Pesanan Masuk & Verifikasi Bayar ($jumlahCekQris)',
+                        style: const TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF111827),
+                        ),
+                      ),
+                      if (jumlahCekQris > 0) ...[
+                        const SizedBox(width: 5),
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: const BoxDecoration(
+                            color: _greenPrimary,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Daftar Kartu Pesanan
+                  ...AppState.daftarPesanan.map(_buildKartuPesananPemilik),
+                ],
+              ),
             ),
           ),
         ),
@@ -865,7 +909,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     final bool isDiterima = pesanan.status == 'Diterima';
     final bool isDiproses = pesanan.status == 'Diproses Dapur';
 
-    // Kartu ringkas untuk pesanan yang sudah Selesai (seperti #WP-014 di mockup)
     if (isSelesai || isDibatalkan) {
       return Container(
         margin: const EdgeInsets.only(bottom: 12),
@@ -915,7 +958,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
       );
     }
 
-    // Kartu detail untuk pesanan aktif / menunggu verifikasi QRIS (seperti #WP-015 di mockup)
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(15),
@@ -934,7 +976,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header ID + Nama + Total
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -963,7 +1004,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
           ),
           const Divider(height: 20),
 
-          // Daftar Item & Rincian Topping
           ...pesanan.items.map(
             (item) => Padding(
               padding: const EdgeInsets.only(bottom: 6),
@@ -997,7 +1037,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
             ),
           ),
 
-          // Kotak Bukti QRIS Diupload + Tombol Lihat Bukti (saat Menunggu Verifikasi QRIS)
           if (isMenungguQris) ...[
             const SizedBox(height: 8),
             Container(
@@ -1047,7 +1086,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
             ),
           ],
 
-          // Kotak Info Kurir / Ojol (jika tersedia)
           if (pesanan.infoKurir != null) ...[
             const SizedBox(height: 10),
             Container(
@@ -1104,7 +1142,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
 
           const SizedBox(height: 12),
 
-          // 3 Tombol Ubah Status Pesanan: Diterima | Lagi Dibuat | Selesai
           Row(
             children: [
               Expanded(
@@ -1208,7 +1245,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
   }
 
   // ===========================================================================
-  // POP-UP VERIFIKASI PEMBAYARAN QRIS (SESUAI MOCKUP QRIS)
+  // POP-UP VERIFIKASI PEMBAYARAN QRIS
   // ===========================================================================
   void _tampilkanPopupVerifikasiQris(Pesanan pesanan) {
     showDialog(
@@ -1222,7 +1259,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Tombol close X kanan atas
                 Align(
                   alignment: Alignment.centerRight,
                   child: InkWell(
@@ -1234,7 +1270,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                     ),
                   ),
                 ),
-                // Ikon HP centang
                 Container(
                   width: 48,
                   height: 48,
@@ -1258,7 +1293,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                 ),
                 const SizedBox(height: 14),
 
-                // Kartu Struk Transfer Berhasil
                 GestureDetector(
                   onTap: () => _tampilkanStrukPerbesar(pesanan),
                   child: Container(
@@ -1334,7 +1368,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                 ),
                 const SizedBox(height: 12),
 
-                // Kotak Info Hijau Kesesuaian Nominal
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(11),
@@ -1359,7 +1392,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                 ),
                 const SizedBox(height: 14),
 
-                // 2 Tombol Aksi: Tolak / Tidak Valid & Valid & Teruskan ke Dapur
                 Row(
                   children: [
                     Expanded(
@@ -1490,7 +1522,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
   }
 
   // ===========================================================================
-  // TAB 2 PEMILIK & ASISTEN: CEK KETERSEDIAAN MENU & TOPPING (DENGAN FOTO MENU)
+  // TAB 2 PEMILIK & ASISTEN: CEK KETERSEDIAAN MENU & TOPPING
   // ===========================================================================
   Widget _buildTabStokMenu({required bool isModeAsisten}) {
     final menuUtama = AppState.daftarStok.where((e) => e.kategori == 'Menu Utama').toList();
@@ -1498,7 +1530,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
 
     return Column(
       children: [
-        // Header Hijau
         Container(
           width: double.infinity,
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
@@ -1556,7 +1587,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Tip box kuning
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(12),
@@ -1713,11 +1743,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
   }
 
   // ===========================================================================
-  // TAB 3 PEMILIK: LAPORAN OMZET
-  // ===========================================================================
-
-  // ===========================================================================
-  // TAB 4 PEMILIK: KELOLA AKUN TIM & PIN (SESUAI MOCKUP TIM & PIN)
+  // TAB 4 PEMILIK: KELOLA AKUN TIM & PIN
   // ===========================================================================
   Widget _buildTabTimDanPin() {
     final int totalAktif = AppState.daftarPemilik.length +
@@ -1725,7 +1751,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
 
     return Column(
       children: [
-        // Header Hijau Kelola Akun Tim & PIN + Tombol + Tambah Staf
         Container(
           width: double.infinity,
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
@@ -1773,7 +1798,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
               children: [
                 _buildBannerNotifLupaPinStaf(),
 
-                // Kotak Kuning: Kode Pemulihan Warung (Master Code)
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(14),
@@ -1853,7 +1877,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                 ),
                 const SizedBox(height: 18),
 
-                // Judul Daftar Akun Warung (X Aktif)
                 Row(
                   children: [
                     const Icon(Icons.groups_outlined, size: 20, color: Color(0xFF374151)),
@@ -1866,10 +1889,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                 ),
                 const SizedBox(height: 12),
 
-                // Kartu Akun Pemilik (Ibu, Bapak, dst.)
                 ...AppState.daftarPemilik.map(_buildKartuPemilik),
-
-                // Kartu Akun Staf / Asisten Dapur
                 ...AppState.daftarStaf.map(_buildKartuStaf),
               ],
             ),
@@ -2071,7 +2091,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
   }
 
   // ===========================================================================
-  // MODAL 1: GANTI PIN PRIBADI PEMILIK (SESUAI MOCKUP GANTI PIN PRIBADI)
+  // MODAL 1: GANTI PIN PRIBADI PEMILIK
   // ===========================================================================
   void _tampilkanModalGantiPinPribadi(OwnerAccount owner) {
     final pinLamaCtrl = TextEditingController();
@@ -2096,7 +2116,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // Header Hijau Modal
                     Container(
                       width: double.infinity,
                       padding: const EdgeInsets.fromLTRB(18, 16, 12, 16),
@@ -2127,7 +2146,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                       ),
                     ),
 
-                    // Body Modal
                     Padding(
                       padding: const EdgeInsets.all(18),
                       child: Column(
@@ -2291,7 +2309,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
   }
 
   // ===========================================================================
-  // MODAL 2: RESET PIN ASISTEN DAPUR (SESUAI MOCKUP RESET PIN ASISTEN)
+  // MODAL 2: RESET PIN ASISTEN DAPUR
   // ===========================================================================
   void _tampilkanModalResetPinAsisten(StaffMember staf) {
     final pinBaruCtrl = TextEditingController();
@@ -2311,7 +2329,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // Header Hijau Modal
                     Container(
                       width: double.infinity,
                       padding: const EdgeInsets.fromLTRB(18, 16, 12, 16),
@@ -2344,13 +2361,11 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                       ),
                     ),
 
-                    // Body Modal
                     Padding(
                       padding: const EdgeInsets.all(18),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          // Info Akun Asisten
                           Container(
                             padding: const EdgeInsets.all(12),
                             decoration: BoxDecoration(
@@ -2499,7 +2514,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     );
   }
 
-  // Modal Reset PIN Pemilik Lain (misalnya Reset PIN Bapak)
   void _tampilkanModalResetPinPemilikLain(OwnerAccount owner) {
     final pinBaruCtrl = TextEditingController();
     bool obscurePin = false;
@@ -2616,13 +2630,13 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
   }
 
   // ===========================================================================
-  // MODAL 3: TAMBAH AKUN STAF BARU (SESUAI MOCKUP TAMBAH STAF)
+  // MODAL 3: TAMBAH AKUN STAF BARU
   // ===========================================================================
   void _tampilkanModalTambahStaf() {
     final namaCtrl = TextEditingController();
     final usernameCtrl = TextEditingController();
     final pinCtrl = TextEditingController();
-    bool isRoleOwner = false; // false = Staf Dapur (default rekomendasi), true = Pemilik / Owner
+    bool isRoleOwner = false;
     bool obscurePin = true;
     String? errorMsg;
 
@@ -2639,7 +2653,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // Header Hijau Modal
                     Container(
                       width: double.infinity,
                       padding: const EdgeInsets.fromLTRB(18, 16, 12, 16),
@@ -2670,7 +2683,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                       ),
                     ),
 
-                    // Body Modal
                     Padding(
                       padding: const EdgeInsets.all(18),
                       child: Column(
@@ -2702,7 +2714,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                           _modalLabel('Pilih Hak Akses (Role):'),
                           const SizedBox(height: 4),
 
-                          // Pilihan Role 1: Staf Dapur (Rekomendasi Staf)
                           InkWell(
                             borderRadius: BorderRadius.circular(12),
                             onTap: () => setDlg(() => isRoleOwner = false),
@@ -2770,7 +2781,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                           ),
                           const SizedBox(height: 10),
 
-                          // Pilihan Role 2: Pemilik / Owner
                           InkWell(
                             borderRadius: BorderRadius.circular(12),
                             onTap: () => setDlg(() => isRoleOwner = true),
@@ -2919,7 +2929,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     );
   }
 
-  // Dialog Ubah Master Code
   void _tampilkanDialogUbahMasterCode() {
     final codeCtrl = TextEditingController(text: AppState.masterCode);
     String? errorMsg;
@@ -2971,7 +2980,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
   }
 
   // ===========================================================================
-  // TAB 1 ASISTEN DAPUR: DASHBOARD DAPUR (TANPA SAKLAR WARUNG BUKA)
+  // TAB 1 ASISTEN DAPUR: DASHBOARD DAPUR (TANPA IKON REFRESH DI HEADER)
   // ===========================================================================
   Widget _buildTabAntreanMasakAsisten() {
     final int jumlahMasuk = AppState.daftarPesanan
@@ -3035,80 +3044,83 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
           ),
         ),
 
-        // Isi Scrollable
+        // Isi Scrollable dengan Pull-to-Refresh
         Expanded(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // 3 Kartu Ringkasan: Masuk | Lagi Dibuat | Selesai
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildRingkasanDapurCard(
-                        label: 'Masuk',
-                        count: jumlahMasuk,
-                        bgColor: const Color(0xFFE3EFFD),
-                        textColor: const Color(0xFF1D4ED8),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _buildRingkasanDapurCard(
-                        label: 'Lagi Dibuat',
-                        count: jumlahLagiDibuat,
-                        bgColor: const Color(0xFFFEECE2),
-                        textColor: const Color(0xFFC2410C),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _buildRingkasanDapurCard(
-                        label: 'Selesai',
-                        count: jumlahSelesai,
-                        bgColor: const Color(0xFFDCFCE7),
-                        textColor: const Color(0xFF15803D),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 18),
-
-                // Judul Bagian: Pesanan Aktif (N)
-                Text(
-                  'Pesanan Aktif (${pesananAktif.length})',
-                  style: const TextStyle(
-                    fontSize: 16.5,
-                    fontWeight: FontWeight.w800,
-                    color: Color(0xFF111827),
-                  ),
-                ),
-                const SizedBox(height: 12),
-
-                if (pesananAktif.isEmpty)
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 16),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: _greenBorder),
-                    ),
-                    child: const Column(
-                      children: [
-                        Icon(Icons.soup_kitchen_outlined, size: 42, color: Colors.black26),
-                        SizedBox(height: 8),
-                        Text(
-                          'Belum ada pesanan aktif saat ini.',
-                          style: TextStyle(color: Colors.black54, fontSize: 13.5),
+          child: RefreshIndicator(
+            color: _greenPrimary,
+            onRefresh: _refreshPesanan,
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildRingkasanDapurCard(
+                          label: 'Masuk',
+                          count: jumlahMasuk,
+                          bgColor: const Color(0xFFE3EFFD),
+                          textColor: const Color(0xFF1D4ED8),
                         ),
-                      ],
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _buildRingkasanDapurCard(
+                          label: 'Lagi Dibuat',
+                          count: jumlahLagiDibuat,
+                          bgColor: const Color(0xFFFEECE2),
+                          textColor: const Color(0xFFC2410C),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _buildRingkasanDapurCard(
+                          label: 'Selesai',
+                          count: jumlahSelesai,
+                          bgColor: const Color(0xFFDCFCE7),
+                          textColor: const Color(0xFF15803D),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+
+                  Text(
+                    'Pesanan Aktif (${pesananAktif.length})',
+                    style: const TextStyle(
+                      fontSize: 16.5,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF111827),
                     ),
-                  )
-                else
-                  ...pesananAktif.map(_buildKartuPesananAsisten),
-              ],
+                  ),
+                  const SizedBox(height: 12),
+
+                  if (pesananAktif.isEmpty)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 16),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: _greenBorder),
+                      ),
+                      child: const Column(
+                        children: [
+                          Icon(Icons.soup_kitchen_outlined, size: 42, color: Colors.black26),
+                          SizedBox(height: 8),
+                          Text(
+                            'Belum ada pesanan aktif saat ini.',
+                            style: TextStyle(color: Colors.black54, fontSize: 13.5),
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    ...pesananAktif.map(_buildKartuPesananAsisten),
+                ],
+              ),
             ),
           ),
         ),
@@ -3190,7 +3202,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header ID + Nama + Badge Status
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -3240,7 +3251,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
           ),
           const Divider(height: 22, color: Color(0xFFE5E7EB)),
 
-          // Rincian Menu + Topping + Catatan
           ...p.items.map(
             (item) => Padding(
               padding: const EdgeInsets.only(bottom: 8),
@@ -3314,7 +3324,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
             ),
           ),
 
-          // Kotak Info Driver Ojol (jika ada)
           if (p.infoKurir != null) ...[
             const SizedBox(height: 6),
             Container(
@@ -3377,7 +3386,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
 
           const SizedBox(height: 14),
 
-          // 3 Tombol Status Dapur: Diterima | Lagi Dibuat | Selesai
           Row(
             children: [
               Expanded(

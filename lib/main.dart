@@ -24,6 +24,8 @@ Future<void> main() async {
   await AppState.muatMenuDariFirestore();
   await AppState.muatVoucherDariFirestore();
   await AppState.muatPesananDariFirestore();
+  await AppState.muatStatusWarung();
+  await AppState.muatTentangKami();
 
   // Cek apakah sesi login masih aktif (< 3 menit)
   final namaTersimpan = await PrefsService.ambilNamaJikaMasihAktif();
